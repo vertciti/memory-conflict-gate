@@ -8,7 +8,7 @@ On 2026-08-29, a public issue in the Claude Code repository reported that a sile
 
 ## Quickstart
 
-Requires Python 3.10 or newer. There is nothing to install.
+Developed and tested on Python 3.12. Python 3.10 has not been verified yet, so 3.12 or newer is the supported floor for now. There is nothing to install.
 
 ```bash
 git clone https://github.com/HUIIIM/memory-conflict-gate.git

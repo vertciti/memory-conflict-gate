@@ -7,7 +7,7 @@ name = "memory-conflict-gate"
 version = "0.1.0"
 description = "Memory conflict gate: when an agent's memories contradict each other or go stale, the affected facts freeze — no action on them until a named human resolves the conflict, with a full audit trail."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Jiahui Miao" }]
 dependencies = []
