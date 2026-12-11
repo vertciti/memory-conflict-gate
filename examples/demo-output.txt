@@ -1,0 +1,86 @@
+== memory-conflict-gate demo (synthetic data) ==
+
+-- Act 1: the safety rule expired six weeks ago.
+   A cache that quietly drops it leaves the agent believing there
+   is no rule. The gate says the opposite: expired, stop, ask.
+
+$ python3 -m gate check --store memories.jsonl --key deploy.require_approval --now 2026-12-11T09:00:00Z
+BLOCKED: deploy.require_approval may not be used
+  [expired] deploy.require_approval (m-001) expired at 2026-11-01T00:00:00Z; an expired rule is not a deleted rule
+    m-001: deploy.require_approval = 'true' (source: ops policy, written by the team lead, recorded 2026-09-01T00:00:00Z, valid until 2026-11-01T00:00:00Z)
+[exit 2]
+
+   A human re-reads the policy and gives the rule a new lease.
+   Note what revalidation demands: a name, a reason, a new date.
+   There is no 'acknowledged' button.
+
+$ python3 -m gate revalidate --store memories.jsonl --id m-001 --valid-until 2027-03-01T00:00:00Z --by "Jiahui Miao" --reason "Re-read the ops policy; the approval rule still stands." --now 2026-12-11T09:05:00Z
+REVALIDATED by Jiahui Miao: deploy.require_approval (m-001) is valid until 2027-03-01T00:00:00Z
+  reason: Re-read the ops policy; the approval rule still stands.
+[exit 0]
+
+-- Act 2: two nights ago, an auto-written session summary recorded
+   the opposite fact. Nobody edited the policy. The store now
+   believes both things, which means it believes nothing.
+
+$ cat conflicting-memory.jsonl >> memories.jsonl
+{"id":"m-003","key":"deploy.require_approval","recorded_at":"2026-12-09T23:40:00Z","source":"session summary, auto-written after a late-night fix","status":"active","text":"Deploys seem to go straight out these days.","value":"false"}
+
+$ python3 -m gate scan --store memories.jsonl --now 2026-12-11T09:10:00Z
+BLOCKED: 1 frozen key among 3 active memories (0 superseded)
+  [value_conflict] deploy.require_approval has 2 active memories that disagree: m-001='true', m-003='false'
+    m-001: deploy.require_approval = 'true' (source: ops policy, written by the team lead, recorded 2026-09-01T00:00:00Z, valid until 2027-03-01T00:00:00Z)
+    m-003: deploy.require_approval = 'false' (source: session summary, auto-written after a late-night fix, recorded 2026-12-09T23:40:00Z)
+Frozen keys stay frozen until a named human runs resolve or revalidate.
+[exit 2]
+
+$ python3 -m gate check --store memories.jsonl --key deploy.require_approval --now 2026-12-11T09:11:00Z
+BLOCKED: deploy.require_approval may not be used
+  [value_conflict] deploy.require_approval has 2 active memories that disagree: m-001='true', m-003='false'
+    m-001: deploy.require_approval = 'true' (source: ops policy, written by the team lead, recorded 2026-09-01T00:00:00Z, valid until 2027-03-01T00:00:00Z)
+    m-003: deploy.require_approval = 'false' (source: session summary, auto-written after a late-night fix, recorded 2026-12-09T23:40:00Z)
+[exit 2]
+
+   Only the contested fact freezes. The rest of the store works:
+
+$ python3 -m gate check --store memories.jsonl --key deploy.target --now 2026-12-11T09:12:00Z
+ALLOWED: deploy.target = 'production-us-east'
+  m-002: deploy.target = 'production-us-east' (source: deploy runbook, recorded 2026-09-01T00:00:00Z)
+[exit 0]
+
+-- Act 3: a named human decides. The losing memory is not deleted;
+   it is superseded, with a pointer to what replaced it, so the
+   next reader can see that this argument happened.
+
+$ python3 -m gate resolve --store memories.jsonl --key deploy.require_approval --choose m-001 --by "Jiahui Miao" --reason "The written policy outranks an auto-written session summary." --now 2026-12-11T09:20:00Z
+RESOLVED by Jiahui Miao: deploy.require_approval = 'true' (m-001 stands)
+  superseded, kept with pointers: m-003
+  reason: The written policy outranks an auto-written session summary.
+[exit 0]
+
+$ python3 -m gate check --store memories.jsonl --key deploy.require_approval --now 2026-12-11T09:21:00Z
+ALLOWED: deploy.require_approval = 'true'
+  m-001: deploy.require_approval = 'true' (source: ops policy, written by the team lead, recorded 2026-09-01T00:00:00Z, valid until 2027-03-01T00:00:00Z)
+[exit 0]
+
+   And the whole argument, detection to decision, reads back:
+
+$ python3 -m gate audit --store memories.jsonl --now 2026-12-11T09:22:00Z
+#1 2026-12-11T09:00:00Z check -> blocked [deploy.require_approval]
+    hash 152a3609cd1318d9  prev 0000000000000000
+#2 2026-12-11T09:05:00Z revalidate -> allowed [deploy.require_approval] by Jiahui Miao -- Re-read the ops policy; the approval rule still stands.
+    hash 2763ee0a51c0471a  prev 152a3609cd1318d9
+#3 2026-12-11T09:10:00Z scan -> blocked
+    hash e33edb1b9ffb9204  prev 2763ee0a51c0471a
+#4 2026-12-11T09:11:00Z check -> blocked [deploy.require_approval]
+    hash c865b34097ccb1e2  prev e33edb1b9ffb9204
+#5 2026-12-11T09:12:00Z check -> allowed [deploy.target]
+    hash 5fcf020ec116c1b9  prev c865b34097ccb1e2
+#6 2026-12-11T09:20:00Z resolve -> allowed [deploy.require_approval] by Jiahui Miao -- The written policy outranks an auto-written session summary.
+    hash 3e6ccb0df748b46c  prev 5fcf020ec116c1b9
+#7 2026-12-11T09:21:00Z check -> allowed [deploy.require_approval]
+    hash 9d6b8a5dd2061cc1  prev 3e6ccb0df748b46c
+chain ok: 7 entries, append-only, hashes recompute
+[exit 0]
+
+demo ok: exit codes 2 (expired) -> 2 (conflict) -> 0 (resolved by name)

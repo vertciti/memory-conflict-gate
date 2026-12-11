@@ -1,0 +1,92 @@
+{
+  "$id": "memory-entry.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "superseded"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "required": [
+          "superseded_by"
+        ]
+      }
+    }
+  ],
+  "description": "One memory in a gated store. The parser enforces this shape and two rules a schema cannot state per-entry: ids are unique across the store, and contradicts / superseded_by must point at ids that exist.",
+  "properties": {
+    "contradicts": {
+      "description": "Ids this memory is asserted to contradict. While both sides are active, both keys freeze.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "id": {
+      "description": "Unique in the store, stable for the memory's life.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "key": {
+      "description": "The fact's name, e.g. deploy.require_approval. Conflicts are judged per key.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "recorded_at": {
+      "description": "ISO 8601. An absent offset is read as UTC.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "source": {
+      "description": "Where this came from: a policy, a person, a session summary. Checked for presence, never for honesty.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "status": {
+      "default": "active",
+      "enum": [
+        "active",
+        "superseded"
+      ],
+      "type": "string"
+    },
+    "superseded_by": {
+      "description": "Id of the memory that replaced this one. Required when status is superseded.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "text": {
+      "description": "Free-text explanation for human readers and optional detectors. Never part of a core decision.",
+      "type": "string"
+    },
+    "valid_until": {
+      "description": "ISO 8601. Strictly after this instant the fact freezes until a named human revalidates it. Absent means it never expires.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "value": {
+      "description": "What gets compared. Normalization is trim and casefold, nothing else.",
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "key",
+    "value",
+    "source",
+    "recorded_at"
+  ],
+  "title": "memory-conflict-gate entry",
+  "type": "object"
+}

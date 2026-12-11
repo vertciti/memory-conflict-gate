@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+dist/
+build/
+*.egg-info/
+.DS_Store
+# A gate run beside the examples leaves its audit log there; the demo
+# itself works in a temporary directory and leaves nothing.
+examples/audit.jsonl

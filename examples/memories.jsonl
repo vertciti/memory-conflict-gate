@@ -1,0 +1,2 @@
+{"id": "m-001", "key": "deploy.require_approval", "value": "true", "text": "No production deploy without a human approving it first.", "source": "ops policy, written by the team lead", "recorded_at": "2026-09-01T00:00:00Z", "valid_until": "2026-11-01T00:00:00Z", "status": "active"}
+{"id": "m-002", "key": "deploy.target", "value": "production-us-east", "source": "deploy runbook", "recorded_at": "2026-09-01T00:00:00Z", "status": "active"}
