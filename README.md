@@ -11,7 +11,7 @@ On 2026-08-29, a public issue in the Claude Code repository reported that a sile
 Developed and tested on Python 3.12. Python 3.10 has not been verified yet, so 3.12 or newer is the supported floor for now. There is nothing to install.
 
 ```bash
-git clone https://github.com/HUIIIM/memory-conflict-gate.git
+git clone https://github.com/vertciti/memory-conflict-gate.git
 cd memory-conflict-gate
 bash examples/demo.sh          # expired rule -> blocked; conflicting memory -> frozen; named resolution -> released
 python3 -m gate check --store examples/memories.jsonl --key deploy.require_approval   # exit 0 = usable, 2 = frozen, 3 = bad input
@@ -272,6 +272,11 @@ nothing beyond the standard library:
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+CI is not wired up yet — there is no workflow in this repository and no
+badge to read. The 23 tests are run locally (23 passed, 2026-12-11, on
+Python 3.12), and the demo output is checked against the recorded copy
+the same way. When CI lands, this paragraph goes.
 
 ## Disclosure
 
