@@ -285,3 +285,7 @@ This is a new project with little usage history; it has no users yet. It was bui
 ## License
 
 MIT. Copyright (c) 2026 Jiahui Miao.
+
+---
+
+Jiahui Miao — Participates in 3GPP working on 6G core network standards; founder of vertciti, building [N=1 personal AI infrastructure](https://vertciti.com/en/answers/n1-personal-ai/).
