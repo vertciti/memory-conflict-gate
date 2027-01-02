@@ -396,6 +396,125 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.check("b.clean").returncode, 0)
         self.assertEqual(self.check("c.stale").returncode, 2)
 
+    # Day-2 expansion: freeze-path coverage (C-08 resubmission) ----------
+    def test_expired_freezes_key_beside_fresh_same_value(self):
+        """SPEC K4 + Commands: any expired active memory freezes its whole
+        key, even beside a fresh memory with the same value. The gate must
+        not quietly prefer the fresh copy until a person revalidates or
+        supersedes the expired one."""
+        self.write(
+            entry("m-1", "deploy.require_approval", "true",
+                  valid_until="2026-11-01T00:00:00Z"),
+            entry("m-2", "deploy.require_approval", " TRUE "),
+        )
+        scan = self.run_gate("scan", "--json")
+        self.assertEqual(scan.returncode, 2)
+        payload = json.loads(scan.stdout)
+        self.assertEqual(payload["frozen_keys"], ["deploy.require_approval"])
+        # Same normalized value, so the only finding is the expiry itself.
+        self.assertEqual([f["type"] for f in payload["findings"]], ["expired"])
+        self.assertEqual(payload["findings"][0]["entry_ids"], ["m-1"])
+        checked = self.check("deploy.require_approval", "--json")
+        self.assertEqual(checked.returncode, 2)
+        blocked = json.loads(checked.stdout)
+        self.assertEqual(blocked["decision"], "blocked")
+        self.assertNotIn("value", blocked)
+
+    def test_expiry_boundary_exact_instant_still_valid(self):
+        """SPEC Fields/K4: a memory expires when valid_until is strictly
+        before the instant judged against; at the exact instant it is
+        still valid, one second earlier it is frozen."""
+        self.write(entry("m-1", "a.b", "true",
+                         valid_until="2026-12-11T09:00:00Z"))  # exactly NOW
+        self.assertEqual(self.check("a.b").returncode, 0)
+        self.write(entry("m-1", "a.b", "true",
+                         valid_until="2026-12-11T08:59:59Z"))  # one second before NOW
+        result = self.check("a.b")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("expired", result.stdout)
+
+    def test_unresolved_conflict_check_intercepts_without_leaking_value(self):
+        """SPEC K2: while a conflict is unresolved, check intercepts the
+        read -- blocked decision, no usable value in the payload, the
+        store untouched, a repeat read still blocked, and list files
+        both sides under frozen, never under current."""
+        self.conflicted_store()
+        before = self.store.read_bytes()
+        checked = self.check("deploy.require_approval", "--json")
+        self.assertEqual(checked.returncode, 2)
+        blocked = json.loads(checked.stdout)
+        self.assertEqual(blocked["decision"], "blocked")
+        self.assertNotIn("value", blocked)
+        self.assertEqual([r["type"] for r in blocked["reasons"]],
+                         ["value_conflict"])
+        self.assertEqual(self.store.read_bytes(), before)
+        # Reading does not thaw anything: the second read blocks too.
+        self.assertEqual(self.check("deploy.require_approval").returncode, 2)
+        listing = json.loads(self.run_gate("list", "--json").stdout)
+        self.assertEqual([row["id"] for row in listing["frozen"]], ["m-1", "m-2"])
+        self.assertEqual(listing["current"], [])
+
+    def test_resolve_audit_row_fields_complete(self):
+        """SPEC K7 + audit-log section + K9: a named human's resolve lands
+        one audit row carrying every field -- seq, at, action, key,
+        entry_ids, decision, by, reason, details (chosen/superseded) --
+        hash-chained to the previous row, and the chain verifies."""
+        self.conflicted_store()
+        self.run_gate("scan")
+        result = self.run_gate(
+            "resolve", "--key", "deploy.require_approval", "--choose", "m-1",
+            "--by", "Jiahui Miao", "--reason", "Policy outranks a session summary.",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout)
+        rows = [json.loads(line) for line in
+                (self.dir / "audit.jsonl").read_text().splitlines() if line.strip()]
+        self.assertEqual(len(rows), 2)
+        row = rows[-1]
+        self.assertEqual(row["seq"], 2)
+        self.assertEqual(row["at"], NOW)
+        self.assertEqual(row["action"], "resolve")
+        self.assertEqual(row["key"], "deploy.require_approval")
+        self.assertEqual(row["entry_ids"], ["m-1", "m-2"])
+        self.assertEqual(row["decision"], "allowed")
+        self.assertEqual(row["by"], "Jiahui Miao")
+        self.assertEqual(row["reason"], "Policy outranks a session summary.")
+        self.assertEqual(row["details"],
+                         {"chosen": "m-1", "superseded": ["m-2"]})
+        self.assertEqual(row["prev_hash"], rows[0]["hash"])
+        self.assertEqual(len(row["hash"]), 64)
+        self.assertEqual(self.run_gate("audit").returncode, 0)
+
+    def test_revalidate_audit_row_fields_complete(self):
+        """SPEC K8 + audit-log section + K9: a named human's revalidate
+        lands one audit row whose details record both the previous and
+        the new valid_until, with by/reason intact and the chain valid."""
+        self.write(entry("m-1", "a.b", "true",
+                         valid_until="2026-11-01T00:00:00Z"))
+        result = self.run_gate(
+            "revalidate", "--id", "m-1", "--valid-until", "2027-03-01T00:00:00Z",
+            "--by", "Jiahui Miao", "--reason", "Re-read the policy; it stands.",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout)
+        rows = [json.loads(line) for line in
+                (self.dir / "audit.jsonl").read_text().splitlines() if line.strip()]
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["seq"], 1)
+        self.assertEqual(row["at"], NOW)
+        self.assertEqual(row["action"], "revalidate")
+        self.assertEqual(row["key"], "a.b")
+        self.assertEqual(row["entry_ids"], ["m-1"])
+        self.assertEqual(row["decision"], "allowed")
+        self.assertEqual(row["by"], "Jiahui Miao")
+        self.assertEqual(row["reason"], "Re-read the policy; it stands.")
+        self.assertEqual(row["details"], {
+            "previous_valid_until": "2026-11-01T00:00:00Z",
+            "valid_until": "2027-03-01T00:00:00Z",
+        })
+        self.assertEqual(row["prev_hash"], "0" * 64)
+        self.assertEqual(len(row["hash"]), 64)
+        self.assertEqual(self.run_gate("audit").returncode, 0)
+
     # end to end --------------------------------------------------------
     def test_markdown_store_end_to_end(self):
         store = self.dir / "notes"
